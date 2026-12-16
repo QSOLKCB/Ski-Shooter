@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Game-owned staging buffers; VANILLAJS Renderer continues to own and draw meshes.
+import {loadout} from './loadout.js';
 import {CORE,terrain} from './world.js';
 
 const faces=[0,2,4,4,2,1,1,2,5,5,2,0,4,3,0,1,3,4,5,3,1,0,3,5];
@@ -57,11 +58,25 @@ export class EffectGeometry {
       ring(lines,x,y+1.65,z,2.5,halo,16);
     }
     for(const s of game.shots){
-      const a=s.previous,b=s.position,x=a[0]+(b[0]-a[0])*alpha,y=a[1]+(b[1]-a[1])*alpha,z=a[2]+(b[2]-a[2])*alpha,c=s.owner==='player'?playerDisc:enemyDisc;
+      const a=s.previous,b=s.position,x=a[0]+(b[0]-a[0])*alpha,y=a[1]+(b[1]-a[1])*alpha,z=a[2]+(b[2]-a[2])*alpha,c=s.slot>0?loadout[s.slot].color:s.owner==='player'?playerDisc:enemyDisc;
+      if(s.slot>0){
+        const trail=reducedMotion?.01:.038;
+        octahedron(dynamic,x,y,z,s.slot===3?.32:.20,c);
+        lines.vertex(x-s.velocity[0]*trail,y-s.velocity[1]*trail,z-s.velocity[2]*trail,c);
+        lines.vertex(x,y,z,c);
+        continue;
+      }
       octahedron(dynamic,x,y,z,.3,c);lines.vertex(a[0],a[1],a[2],c);lines.vertex(x,y,z,c);
     }
     for(const e of game.effects){
-      const [x,y,z]=e.position;ring(lines,x,y,z,(.55-e.life)*14+.3,e.owner==='player'?playerBlast:enemyBlast,24);
+      const [x,y,z]=e.position;
+      if(e.slot>0){
+        const color=loadout[e.slot].color;
+        ring(lines,x,y,z,(.16-e.life)*8+.15,color,24);
+        octahedron(dynamic,x,y,z,e.life*2.6,color);
+        continue;
+      }
+      ring(lines,x,y,z,(.55-e.life)*14+.3,e.owner==='player'?playerBlast:enemyBlast,24);
       octahedron(dynamic,x,y,z,e.life*1.8,spark);
     }
     if(!game.carrying)octahedron(dynamic,CORE[0],coreY,CORE[1],1.7,game.kills===6?openCore:lockedCore);

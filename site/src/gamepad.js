@@ -19,10 +19,10 @@ export const PAD = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8
 // Held buttons and the command field each drives while held (jets on either LT or RB).
 export const PAD_HOLD = { fire: PAD.RT, jet: PAD.LT, jetAlt: PAD.RB, ski: PAD.A, skiAlt: PAD.LB };
 // Edge-triggered actions: a quick trigger tap still fires one disc, like a mouse click.
-export const PAD_PRESS = { fire: PAD.RT, pause: PAD.START };
+export const PAD_PRESS = { next:PAD.RIGHT, prev:PAD.LEFT, cycle:PAD.Y, fire: PAD.RT, pause: PAD.START };
 export const PAD_HELP = [
   ['Left stick', 'Move / strafe'], ['Right stick', 'Look'], ['A or LB (hold)', 'Ski'],
-  ['LT or RB (hold)', 'Jet'], ['RT', 'Fire disc'], ['Start', 'Pause / resume'],
+  ['LT or RB (hold)', 'Jet'], ['RT', 'Fire'], ['Y / D-pad right or left', 'Cycle weapons'], ['Start', 'Pause / resume'],
 ];
 
 export const standardPads = () => {

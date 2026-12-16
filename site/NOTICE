@@ -5,6 +5,13 @@ Original code is distributed under Apache-2.0.
 Selected unmodified VANILLAJS modules retain their Apache-2.0 licence and
 NOTICE in site/vendor/vanillajs (vendor/vanillajs in the runtime package).
 
+FPSJS v1.0.0 by QSOL-IMC supplies the unmodified optional bloom composite.
+Its Apache-2.0 licence and upstream NOTICE are in site/vendor/fpsjs
+(vendor/fpsjs in the runtime package). Only modules/fx/composite.js ships here.
+
+site/src/gear.js adapts the level-of-detail policy from QSOLKCB/FOUNDRY
+v1.0.0 (Apache-2.0) for two flight pack meshes and a simulation-tick dwell.
+
 Selected LibreQuake artwork and sounds retain their BSD-3-Clause terms.
 The complete COPYING and CREDITS are in site/assets/librequake
 (assets/librequake in the runtime package). No endorsement is implied.

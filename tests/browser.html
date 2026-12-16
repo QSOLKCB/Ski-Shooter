@@ -19,6 +19,18 @@ try{
   const colors=new Set();for(let i=0;i<pixels.length;i+=16)colors.add(`${pixels[i]},${pixels[i+1]},${pixels[i+2]}`);
   check(colors.size>100,'rendered framebuffer contains varied scene pixels');
   const read=()=>{const p=new Uint8Array(scene.canvas.width*scene.canvas.height*4);gl.readPixels(0,0,scene.canvas.width,scene.canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,p);return p;};
+  const views=[pixels];
+  for(const slot of [1,2,3]){
+    game.player.slot=slot;scene.draw(game,.5);
+    const image=read();
+    check(views.every(old=>image.some((v,i)=>v!==old[i])), 'distinct equipment view '+(slot+1));
+    views.push(image);
+  }
+  scene.draw(game,.5,{bloom:true});
+  check(scene.bloom?.ready&&read().some((v,i)=>v!==views[3][i]),'FPSJS glow changes the framebuffer');
+  scene.draw(game,.5,{bloom:false});
+  check(!scene.bloom&&read().every((v,i)=>v===views[3][i])&&gl.getError()===gl.NO_ERROR,'disabling glow restores original pixels');
+  game.player.slot=0;
   const retainedDynamic=scene.dynamic,retainedTrails=scene.trails;
   const freshDynamic=scene.core.mesh([]),freshTrails=scene.core.mesh([],'lines');
   for(const fixture of renderFixtures(4)){
@@ -51,6 +63,14 @@ try{
   check(draws>0,'graphics settings redraw the idle scene');fov.value=90;fov.dispatchEvent(new win.Event('input'));
   doc.querySelector('#training').click();await wait(150);
   check(doc.querySelector('#menu').hidden&&!doc.querySelector('#hud').hidden,'flight school starts and displays HUD');
+  const weapon=()=>doc.querySelector('#weapon-name').textContent;
+  win.dispatchEvent(new win.KeyboardEvent('keydown',{code:'Digit2'}));await wait(160);await frames();
+  check(weapon().includes('PULSE WEAVER'),'slot key changes the live HUD');
+  doc.querySelector('#world').dispatchEvent(new win.WheelEvent('wheel',{deltaY:1}));await wait(160);await frames();
+  check(weapon().includes('PRISM FAN'),'wheel cycles the active slot');
+  doc.querySelector('[data-action="cycle"]').dispatchEvent(new win.PointerEvent('pointerdown',{pointerId:1}));
+  await wait(160);await frames();
+  check(weapon().includes('STAR LANCE'),'touch swap cycles the active slot');
   win.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyF'}));win.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyF'}));
   await wait(100);doc.querySelector('#pause').click();
   check(!doc.querySelector('#menu').hidden&&doc.querySelector('#title').textContent==='FLIGHT PAUSED','Pause returns to the menu');

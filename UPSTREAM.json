@@ -121,6 +121,47 @@
           "git_blob": "3fb4507629caf084c56afe924a5f947704cbd2af"
         }
       ]
+    },
+    {
+      "name": "fpsjs",
+      "repository": "https://github.com/QSOLKCB/FPSJS",
+      "commit": "f0cc54bb5b9df01b3a65ea1c90f3cbedb43050e12c1107b0c112890bff8862e7",
+      "license": "Apache-2.0",
+      "files": [
+        {
+          "path": "site/vendor/fpsjs/LICENSE",
+          "upstream_path": "LICENSE",
+          "bytes": 11357,
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "git_blob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+        },
+        {
+          "path": "site/vendor/fpsjs/NOTICE",
+          "upstream_path": "NOTICE",
+          "bytes": 528,
+          "sha256": "1cadc42ae52cb677f340f32855541740628bc2774c5fd6fdc9b3526e2da12f46",
+          "git_blob": "07c7567b0b18db2544e66daa457d001d016dbc30"
+        },
+        {
+          "path": "site/vendor/fpsjs/modules/fx/composite.js",
+          "upstream_path": "modules/fx/composite.js",
+          "bytes": 4974,
+          "sha256": "4bf2b739bab6519c657103da8862ae6e79f72b078ca7076f874261868e3d8194",
+          "git_blob": "6ce3b51b2085469bbec46ba51a7400a3cf8bd5ee"
+        }
+      ]
+    }
+  ],
+  "adaptations": [
+    {
+      "name": "foundry",
+      "repository": "https://github.com/QSOLKCB/FOUNDRY",
+      "commit": "366eeb755ec2dfcaad4fa8af287f48352a447064",
+      "license": "Apache-2.0",
+      "upstream_path": "foundry/lod-policy.js",
+      "upstream_sha256": "c1cb6df48dec375b1e3f7b2e64f53ea1c8968a3aeec420c32ec0149ee28dc2dd",
+      "path": "site/src/gear.js",
+      "change": "Adapt selectLOD to two procedural flight packs with simulation-tick dwell."
     }
   ]
 }

@@ -1,6 +1,13 @@
 # Verification — UPDRAFT 0.1
 
-## Executed locally
+## Basin patrol
+
+- 60 tests passed in both Bun and Node. All six pilots move more than 20 metres from their starting points over a 20-second observation in each mode. Body clearance, pursuit, orbit, loss of contact, training behaviour and repeatability have separate checks.
+- The scripted pilot completed eight runs covering both modes and each of four slots. Each run cleared all six pilots, recovered the core and returned within 90 simulated seconds using movement, look and fire inputs. Tests also cover slot changes during recovery, whole-volley admission and projectile range.
+- Packaged Chromium with software WebGL distinguished all four first-person views, enabled the FPSJS composite and recovered identical pixels after disabling it. The UI smoke test exercised keys, wheel and synthetic touch swap. A separate emulated-touch run switched weapons in portrait and landscape. The older fresh-geometry comparison covers the original effect fixtures.
+- Gameplay has changed since the earlier optimisation baseline. Physical gamepads, real touchscreens, hardware performance and human difficulty remain unverified.
+
+## Earlier local checks
 
 - 32 Node tests passed, including the independent ray/triangle terrain oracle and an input-driven completion of the full flight-school mission. The pilot does not teleport the player, kill targets directly, refill fuel or bypass the mission state machine.
 - Input regressions execute the real entrypoint handlers with a small DOM boundary and model Pointer Events' first-button/last-button transitions. They cover all LMB/RMB press/release orders, short clicks while jetting, input cancellation and the pointer-lock capture click. Physics regressions reproduce a grounded downward disc shot in training and raid, then verify lift-off, continued airborne motion and the existing self-damage/fuel behavior. The affected cases failed before the fixes and pass afterward.
@@ -9,7 +16,7 @@
 - Optimized effect streams match every Float32 bit of the frozen reference across 720 idle, flight and maximum-population frames. Upload tests cover unchanged values, signed zero, growth/shrink, empty/restart and injected failure; entrypoint tests cover idle graphics/viewport/density/lifecycle invalidation. Seven paired CPU observations per workload are retained in [the optimization report](docs/OPTIMIZATION.md).
 - The managed preview browser was opened, but it cannot create a WebGL context. The game’s visible unsupported-graphics message appeared; visual rendering and hardware play feel could not be checked in that environment.
 
-## Controller, pacing, persistence and simulation broadphase (this upgrade)
+## Controller, pacing, persistence and simulation broadphase (earlier upgrade)
 
 - 43 Node tests pass (11 new). The real entrypoint runs with a mock standard
   gamepad. A pad held at launch is ignored until neutral. Sticks steer and look;

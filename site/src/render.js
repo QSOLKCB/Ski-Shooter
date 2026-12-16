@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import {Renderer,boxVertices} from '../vendor/vanillajs/modules/render-webgl/index.js';
 import {normalize,subtract,cross,dot,quatMultiply,rotate,perspective,viewMatrix,multiplyMatrices,seededRandom,mix} from '../vendor/vanillajs/modules/math/index.js';
+import {BloomComposite} from '../vendor/fpsjs/modules/fx/composite.js';
+import {equipment,flightPack,packLevel} from './gear.js';
 import {EffectGeometry,EffectMesh} from './effects.js';
 import {terrainTriangles,terrain,pylons,BASE,CORE} from './world.js';
 
@@ -36,6 +38,28 @@ export class Scene {
       for(const p of tri)ground.push(...p,...c.map(x=>x*illumination));
     }
     this.ground=r.mesh(ground);
+    this.packs=[r.mesh(flightPack(true)),r.mesh(flightPack(false))];
+    this.detail=new WeakMap();
+    this.gear=[null,...[1,2,3].map(slot=>r.mesh(equipment(slot)))];
+    this.snow=program(gl,`
+      attribute vec3 position;attribute vec3 color;uniform mat4 vp;
+      varying vec3 pos;varying vec3 tint;varying float depth;
+      void main(){pos=position;tint=color;gl_Position=vp*vec4(position,1.);depth=gl_Position.w;}`,`
+      precision mediump float;
+      varying vec3 pos;varying vec3 tint;varying float depth;
+      void main(){
+        float drift=sin(pos.x*.19+pos.z*.08)+sin(pos.z*.31-pos.x*.14);
+        float ice=smoothstep(15.,44.,pos.y+drift*1.6);
+        float light=clamp(tint.g*3.8,.48,1.);
+        vec3 ground=mix(vec3(.135,.305,.345),vec3(.72,.83,.90),ice)*light;
+        float tracks=sin(pos.x*2.7+pos.z*.52+drift)*sin(pos.z*1.2+drift);
+        float grain=fract(sin(dot(floor(pos.xz*13.),vec2(.27,.72)))*91.);
+        ground+=.025*tracks*(1.-smoothstep(20.,80.,depth))+.04*(grain-.5)*(1.-smoothstep(5.,30.,depth));
+        gl_FragColor=vec4(mix(vec3(.17,.27,.33),ground,exp(-max(0.,depth)*.0025)),1.);
+      }`);
+    this.snowVP=gl.getUniformLocation(this.snow,'vp');
+    this.snowPos=gl.getAttribLocation(this.snow,'position');
+    this.snowColor=gl.getAttribLocation(this.snow,'color');
     const structures=[],lights=[],rng=seededRandom(410);
     for(const [i,p] of pylons.entries()){
       const [x,y,z]=p.box.min.map((v,k)=>(v+p.box.max[k])/2);
@@ -96,34 +120,67 @@ export class Scene {
     gl.uniformMatrix4fv(u.uVP,false,vp);gl.uniformMatrix4fv(u.uModel,false,model);gl.uniform3fv(u.uTint,tint);gl.uniform1f(u.uFog,fog);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,mesh.texture);gl.uniform1i(u.uTexture,0);gl.drawArrays(gl.TRIANGLES,0,mesh.count);
   }
-  draw(game,alpha,{menu=false,fov=90,resolution=1,reducedMotion=false}={}){
+  draw(game,alpha,{menu=false,fov=90,resolution=1,reducedMotion=false,bloom=false}={}){
     const p=game.player,q=cameraQuaternion(p.yaw,p.pitch);let camera=mix(p.previous,p.position,alpha);camera[1]+=1.65;
     let orientation=q;
     if(menu){camera=[65,70,205];orientation=cameraQuaternion(.31,-.15);}
     const gl=this.gl,r=this.core;r.begin(camera,orientation,{fog:.0013,resolution});
+    if(bloom&&!this.bloom&&!this.bloomFailed){
+      try{this.bloom=new BloomComposite(gl);}
+      catch{this.bloomFailed=true;}
+    }
+    if(!bloom&&this.bloom){this.bloom.dispose();this.bloom=null;}
+    const composite=this.bloom?.begin();
     const aspect=this.canvas.width/this.canvas.height,angle=fov*Math.PI/180;
     this.vp=multiplyMatrices(perspective(angle,aspect,.08,1200),viewMatrix(camera,orientation));
     this.camera=camera;this.orientation=orientation;
     gl.disable(gl.DEPTH_TEST);gl.useProgram(this.skyProgram);gl.bindBuffer(gl.ARRAY_BUFFER,this.skyBuffer);gl.enableVertexAttribArray(this.sp.position);gl.vertexAttribPointer(this.sp.position,2,gl.FLOAT,false,8,0);
     const right=rotate(orientation,[1,0,0]),up=rotate(orientation,[0,1,0]),back=rotate(orientation,[0,0,1]);gl.uniformMatrix3fv(this.sp.uRotation,false,[...right,...up,...back]);gl.uniform1f(this.sp.uAspect,aspect);gl.uniform1f(this.sp.uFov,Math.tan(angle/2));gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);
-    gl.useProgram(r.program);gl.uniformMatrix4fv(r.vp,false,this.vp);r.draw(this.ground);r.draw(this.structures);r.draw(this.lights);
+    gl.useProgram(this.snow);gl.uniformMatrix4fv(this.snowVP,false,this.vp);
+    gl.bindBuffer(gl.ARRAY_BUFFER,this.ground.buffer);
+    for(const [index,offset] of [[this.snowPos,0],[this.snowColor,12]]){
+      gl.enableVertexAttribArray(index);gl.vertexAttribPointer(index,3,gl.FLOAT,false,24,offset);
+    }
+    gl.drawArrays(gl.TRIANGLES,0,this.ground.count);
+    gl.useProgram(r.program);gl.uniformMatrix4fv(r.vp,false,this.vp);r.draw(this.structures);r.draw(this.lights);
     this.geometry.build(game,alpha,reducedMotion);
     this.dynamic.update(this.geometry.dynamic);this.trails.update(this.geometry.lines);
     r.draw(this.dynamic.mesh);r.draw(this.trails.mesh);
     this.textured(this.panels,this.modelMatrix([0,0,0]),[.55,.65,.63]);
     for(const e of game.enemies){if(e.health<=0||!this.enforcer)continue;const pos=mix(e.previous,e.position,alpha),b=this.enforcer.bounds,s=3.4/(b.max[1]-b.min[1]);const centerX=(b.min[0]+b.max[0])/2,centerZ=(b.min[2]+b.max[2])/2;
       const yaw=Math.atan2(-(camera[0]-pos[0]),-(camera[2]-pos[2]));
-      const model=this.modelMatrix([pos[0],pos[1]-b.min[1]*s,pos[2]],s,yaw);
-      model[12]-=(Math.cos(yaw)*centerX+Math.sin(yaw)*centerZ)*s;model[14]-=(-Math.sin(yaw)*centerX+Math.cos(yaw)*centerZ)*s;
-      this.textured(this.enforcer,model,[1.25,1.05,.85]);
+      let state=this.detail.get(e);
+      if(!state){state={level:0,changed:-16};this.detail.set(e,state);}
+      const level=packLevel(state,Math.hypot(...subtract(pos,camera)),game.ticks);
+      const pack=this.modelMatrix(pos,1,yaw);
+      const bank=reducedMotion?0:Math.max(-.3,Math.min(.3,(Math.cos(yaw)*e.velocity[0]-Math.sin(yaw)*e.velocity[2])*.017));
+      // Bank both meshes about the pilot's centre, keeping the hull aligned.
+      const cb=Math.cos(bank),sb=Math.sin(bank),c=Math.cos(yaw),sn=Math.sin(yaw);
+      pack[0]=c*cb;pack[1]=sb;pack[2]=-sn*cb;
+      pack[4]=-c*sb;pack[5]=cb;pack[6]=sn*sb;
+      for(let k=0;k<3;k++)pack[12+k]+=1.7*((k===1?1:0)-pack[4+k]);
+      const body=this.modelMatrix([-centerX*s,-b.min[1]*s,-centerZ*s],s);
+      this.textured(this.enforcer,multiplyMatrices(pack,body),[1.25,1.05,.85]);
+      gl.useProgram(r.program);gl.uniformMatrix4fv(r.vp,false,multiplyMatrices(this.vp,pack));
+      r.draw(this.packs[level]);
     }
-    if(!menu&&this.v_rock){
+    if(!menu&&p.slot>0){
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      const kick=reducedMotion?0:Math.max(0,1-(game.time-p.lastShot)*7);
+      const sway=reducedMotion?0:Math.sin(game.time*5)*.009;
+      const scale=Math.min(1,aspect*1.18);
+      const model=this.modelMatrix([.33*scale,-.39*scale+sway,-.39+.06*kick],scale,.15);
+      gl.useProgram(r.program);
+      gl.uniformMatrix4fv(r.vp,false,multiplyMatrices(perspective(Math.PI/2,aspect,.05,10),model));
+      r.draw(this.gear[p.slot]);
+    }else if(!menu&&this.v_rock){
       gl.clear(gl.DEPTH_BUFFER_BIT);
       const b=this.v_rock.bounds,s=.8/(b.max[2]-b.min[2]);
       const recoil=reducedMotion?0:Math.max(0,p.cooldown-.42)*.35;
       const model=this.modelMatrix([.3-(b.min[0]+b.max[0])*s/2,-.24-b.max[1]*s,-.35-b.max[2]*s+recoil],s);
       this.textured(this.v_rock,model,[1.2,1.25,1.2],0,perspective(Math.PI/2,aspect,.05,10));
     }
+    if(composite)this.bloom.present(r);
     gl.useProgram(r.program);
   }
   project(pos){const m=this.vp,[x,y,z]=pos,w=m[3]*x+m[7]*y+m[11]*z+m[15];if(w<=.1)return null;return {x:(m[0]*x+m[4]*y+m[8]*z+m[12])/w,y:(m[1]*x+m[5]*y+m[9]*z+m[13])/w,depth:w};}

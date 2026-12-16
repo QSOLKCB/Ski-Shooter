@@ -9,6 +9,19 @@ export class Sound {
       const noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),data=noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=(rng()*2-1)*.2;
       this.wind=ctx.createBufferSource();this.wind.buffer=noise;this.wind.loop=true;this.filter=ctx.createBiquadFilter();this.filter.type='lowpass';this.filter.frequency.value=700;
       this.windGain=ctx.createGain();this.windGain.gain.value=0;this.wind.connect(this.filter);this.filter.connect(this.windGain);this.windGain.connect(this.master);this.wind.start();
+      // Local arcade voices. Generate once, then share the normal mute and voice budget.
+      for(const [key,seconds,from,to] of [['pulse',.1,760,170],['prism',.24,375,67],['lance',.48,1500,105]]){
+        const wave=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*seconds),ctx.sampleRate);
+        const pcm=wave.getChannelData(0);
+        let phase=0;
+        for(let i=0;i<pcm.length;i++){
+          const t=i/pcm.length;
+          phase+=2*Math.PI*(to+(from-to)*(1-t)**4)/ctx.sampleRate;
+          const tone=key==='prism'?Math.sin(phase)*.6+(rng()-.5):Math.sin(phase)+.28*Math.sin(phase*2.03);
+          pcm[i]=tone*.65*(1-t)**2*Math.min(i/40,1);
+        }
+        this.buffers[key]=wave;
+      }
       this.loading=Promise.all(Object.entries({fire:'rocket1i',explosion:'r_exp3',hit:'lhit'}).map(async([key,file])=>{
         const res=await fetch(`assets/librequake/${file}.wav`);if(!res.ok)throw Error('Sound unavailable');this.buffers[key]=await ctx.decodeAudioData(await res.arrayBuffer());
       })).catch(()=>{this.unavailable=true;});

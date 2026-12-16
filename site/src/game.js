@@ -4,12 +4,16 @@ import {castSegment,castMovingSegment,moveAndSlideAABB} from '../vendor/vanillaj
 import {terrain,castTerrain,pylons,BASE,CORE,HALF} from './world.js';
 import {segmentCandidates,sweptBoxCandidates} from './broadphase.js';
 
+import {fly,nests,sentry} from './patrol.js';
+import {loadout,volley} from './loadout.js';
+export {enemyPose} from './patrol.js';
+
 // OPT-INV-001: pylons are static, so their boxes are listed once.
 const PYLON_BOXES=pylons.map(c=>c.box),BODY=[.5,.9,.5];
 
 export const STEP=1/120;
 export const PHYSICS=Object.freeze({gravity:22,thrust:36,drain:26,recharge:20,skiDrag:.055,walkSpeed:12,maxSpeed:110});
-export function createPlayer(){return {position:[BASE[0],terrain(...BASE).height+.03,BASE[1]],previous:[BASE[0],terrain(...BASE).height+.03,BASE[1]],velocity:[0,0,0],yaw:0,pitch:0,energy:100,health:100,grounded:true,jetting:false,skiing:false,cooldown:0};}
+export function createPlayer(){return {position:[BASE[0],terrain(...BASE).height+.03,BASE[1]],previous:[BASE[0],terrain(...BASE).height+.03,BASE[1]],velocity:[0,0,0],yaw:0,pitch:0,energy:100,health:100,grounded:true,jetting:false,skiing:false,cooldown:0,slot:0,lastShot:-10};}
 export function lookDirection(yaw,pitch){return [-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)];}
 function movePlayer(p,input,dt){
   const cfg=PHYSICS;
@@ -64,23 +68,18 @@ function movePlayer(p,input,dt){
 }
 export {movePlayer};
 
-const nests=[[-16,100],[30,63],[-45,8],[46,-32],[-32,-92],[18,-132]];
-export function enemyPose(index,time){
-  const [x,z]=nests[index],phase=time*.35+index*1.7;
-  const px=x+Math.sin(phase)*12,pz=z+Math.cos(phase*.77)*9;
-  return [px,terrain(px,pz).height+7+Math.sin(time*.7+index)*4,pz];
-}
 const actorBox=(pos,r=1.35)=>({min:[pos[0]-r,pos[1],pos[2]-r],max:[pos[0]+r,pos[1]+3.4,pos[2]+r]});
 export function createGame(training=false){return {
   time:0,ticks:0,player:createPlayer(),training,status:'playing',carrying:false,
-  enemies:nests.map((_,i)=>({id:'enemy-'+i,index:i,position:enemyPose(i,0),previous:enemyPose(i,0),velocity:[0,0,0],health:100,cooldown:3+i*.4})),
+  enemies:nests.map(sentry),
   shots:[],effects:[],events:[],nextId:1,kills:0,score:0,shotsFired:0,directHits:0,midairs:0,topSpeed:0,
 };}
-export function fire(game,origin,direction,velocity=[0,0,0],owner='player'){
+export function fire(game,origin,direction,velocity=[0,0,0],owner='player',slot=0,report=true){
   if(game.shots.length>=96)return false;
-  const speed=owner==='player'?135:62;
-  game.shots.push({id:game.nextId++,owner,position:[...origin],previous:[...origin],velocity:add(scale(normalize(direction),speed),scale(velocity,owner==='player'?.35:0)),life:4});
-  if(owner==='player'){game.shotsFired++;game.events.push({type:'fire'});}
+  const weapon=owner==='player'?loadout[slot]:null;
+  const speed=weapon?.speed??62;
+  game.shots.push({id:game.nextId++,owner,position:[...origin],previous:[...origin],velocity:add(scale(normalize(direction),speed),scale(velocity,owner==='player'?.35:0)),life:weapon?.life??4,slot});
+  if(owner==='player'){game.shotsFired++;if(report)game.events.push({type:'fire',sound:weapon.sound});}
   return true;
 }
 function lineClear(a,b){
@@ -96,6 +95,16 @@ function damage(game,actor,amount,midair=false){
   }else game.events.push({type:'hurt'});
 }
 function explode(game,shot,point,direct,enemyAtImpact,playerAtImpact){
+  if(shot.owner==='player'&&shot.slot>0){
+    const enemy=game.enemies.find(e=>e.id===direct&&e.health>0);
+    if(enemy){
+      const pos=enemyAtImpact.get(direct);
+      damage(game,enemy,loadout[shot.slot].damage,pos[1]-terrain(pos[0],pos[2]).height>3);
+      game.directHits++;
+    }
+    game.effects.push({position:[...point],owner:shot.owner,slot:shot.slot,life:.16});
+    return;
+  }
   game.effects.push({position:[...point],life:.55,owner:shot.owner});
   game.events.push({type:'explosion',position:[...point]});
   const targets=shot.owner==='player'?game.enemies:[game.player];
@@ -126,12 +135,18 @@ export function stepGame(game,input,dt=STEP){
   if(!Number.isFinite(dt)||dt<=0||dt>1/30)throw new RangeError('simulation step out of bounds');
   game.events=[];game.ticks++;game.time+=dt;
   const p=game.player;movePlayer(p,input,dt);
-  for(const e of game.enemies){
-    e.previous=[...e.position];e.position=enemyPose(e.index,game.time);e.velocity=scale(subtract(e.position,e.previous),1/dt);
-    e.cooldown=Math.max(0,e.cooldown-dt);
-  }
+  if(Number.isInteger(input.slot)&&input.slot>=0&&input.slot<loadout.length)p.slot=input.slot;
+  for(const e of game.enemies)e.previous=e.position;
+  for(const e of game.enemies)fly(game,e,dt,lineClear);
   if(input.fire&&p.cooldown<=1e-9){
-    if(fire(game,add(p.previous,[0,1.65,0]),lookDirection(p.yaw,p.pitch),p.velocity))p.cooldown=.62;
+    const directions=volley(p,lookDirection);
+    // Reserve the entire fan or none. Switching never bypasses recovery.
+    if(game.shots.length+directions.length<=96){
+      const origin=add(p.previous,[0,1.65,0]);
+      directions.forEach((dir,i)=>fire(game,origin,dir,p.velocity,'player',p.slot,i===0));
+      p.cooldown=loadout[p.slot].delay;
+      p.lastShot=game.time;
+    }
   }
   for(const e of game.enemies){
     if(e.health<=0||e.cooldown>0||game.training)continue;
@@ -173,11 +188,11 @@ export function stepGame(game,input,dt=STEP){
   if(p.health<=0)game.status='lost';
   else if(game.carrying&&atBase){game.status='won';game.score+=500;game.events.push({type:'win'});}
 }
-export function aimLead(origin,target,targetVelocity,shooterVelocity=[0,0,0],speed=135){
+export function aimLead(origin,target,targetVelocity,shooterVelocity=[0,0,0],speed=135,life=4){
   const r=subtract(target,origin),v=subtract(targetVelocity,scale(shooterVelocity,.35));
   const a=dot(v,v)-speed*speed,b=2*dot(r,v),c=dot(r,r),disc=b*b-4*a*c;
   if(disc<0)return null;
   const roots=Math.abs(a)<1e-10?(Math.abs(b)>1e-10?[-c/b]:[]):[(-b-Math.sqrt(disc))/(2*a),(-b+Math.sqrt(disc))/(2*a)];
-  const t=Math.min(...roots.filter(t=>t>0&&t<=4));
+  const t=Math.min(...roots.filter(t=>t>0&&t<=life));
   return Number.isFinite(t)?add(origin,add(r,scale(v,t))):null;
 }
