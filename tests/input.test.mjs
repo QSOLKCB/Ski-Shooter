@@ -7,6 +7,7 @@ import {castSegment} from '../site/vendor/vanillajs/modules/collision/index.js';
 import {createGame,stepGame,aimLead,STEP} from '../site/src/game.js';
 import {terrain,castTerrain,BASE,CORE,pylons} from '../site/src/world.js';
 import {FpsGamepad,PadNav,standardPads,lookRate,PAD} from '../site/src/gamepad.js';
+import {loadout} from '../site/src/loadout.js';
 import {FrameSnapper} from '../site/src/pacing.js';
 import {storage,readSettings,saveSettings,readRecords,recordRun,saveRecords,formatTime} from '../site/src/prefs.js';
 
@@ -24,7 +25,7 @@ class Element extends EventTarget {
   getContext(){return new Proxy({},{get:()=>()=>{}});}
 }
 class SilentSound {start(){return Promise.resolve();}pause(){}play(){}update(){}mute(){}}
-const pads={list:[]},media={reduced:false};
+const pads={list:[]},media={reduced:false,coarse:false};
 async function entrypoint(lockOnRequest=true,autoLaunch=true,localStorage=undefined){
   const win=new EventTarget(),doc=new EventTarget(),elements=new Map();
   doc.getElementById=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
@@ -33,9 +34,9 @@ async function entrypoint(lockOnRequest=true,autoLaunch=true,localStorage=undefi
   canvas.requestPointerLock=()=>{if(lockOnRequest)doc.pointerLockElement=canvas;return Promise.resolve();};
   doc.exitPointerLock=()=>{doc.pointerLockElement=null;doc.dispatchEvent(new Event('pointerlockchange'));};
   const display={devicePixelRatio:1,localStorage};
-  const bindings={FixedClock,add,subtract,length,mix,clamp,castSegment,createGame,stepGame,aimLead,STEP,terrain,castTerrain,BASE,CORE,pylons,
+  const bindings={loadout,FixedClock,add,subtract,length,mix,clamp,castSegment,createGame,stepGame,aimLead,STEP,terrain,castTerrain,BASE,CORE,pylons,
     FpsGamepad,PadNav,lookRate,FrameSnapper,storage,readSettings,saveSettings,readRecords,recordRun,saveRecords,formatTime,standardPads:()=>pads.list,
-    Scene:class {ready=Promise.resolve();draws=0;camera=[0,0,0];draw(){this.draws++;}project(){return null;}},Sound:SilentSound,document:doc,globalThis:display,matchMedia:()=>({matches:media.reduced}),requestAnimationFrame:()=>0,
+    Scene:class {ready=Promise.resolve();draws=0;camera=[0,0,0];draw(){this.draws++;}project(){return null;}},Sound:SilentSound,document:doc,globalThis:display,matchMedia:q=>({matches:q==='(pointer: coarse)'?media.coarse:media.reduced}),requestAnimationFrame:()=>0,
     addEventListener:win.addEventListener.bind(win)};
   const main=await new AsyncFunction(...Object.keys(bindings),source+'\nreturn {input,tick,launch,pause,frame,get scene(){return scene;},get game(){return game;}};')(...Object.values(bindings));
   if(autoLaunch)main.launch(true);
@@ -162,7 +163,7 @@ test('settings persist across reloads and a finished raid records validated pers
 test('corrupt or out-of-range stored values fall back to defaults',()=>{
   const store=new MemoryStore();
   store.setItem('ski-shooter-settings-v1',JSON.stringify({sensitivity:9,padSensitivity:1.23,fov:300,resolution:.7,lead:'yes',motion:true,muted:true}));
-  assert.deepEqual(readSettings(store),{sensitivity:1,padSensitivity:1,padInvert:false,fov:90,resolution:.85,lead:true,motion:true,muted:true});
+  assert.deepEqual(readSettings(store),{sensitivity:1,padSensitivity:1,padInvert:false,fov:90,resolution:.85,lead:true,bloom:false,motion:true,muted:true});
   store.setItem('ski-shooter-settings-v1','{not json');assert.equal(readSettings(store).fov,90);
   store.setItem('ski-shooter-records-v1',JSON.stringify({raid:{time:-1,score:5},school:{time:null,score:12},extra:{time:1,score:1}}));
   assert.deepEqual(readRecords(store),{raid:null,school:{time:null,score:12}});
@@ -199,4 +200,35 @@ test('a button held into a second pause cannot activate the focused Resume contr
   assert.equal(m.doc.getElementById('menu').hidden,false,'still paused while A is held');assert.equal(m.game.time,time);
   at({});at({buttons:[PAD.A]});assert.equal(m.doc.getElementById('menu').hidden,true,'a deliberate fresh A on Resume resumes');
   pads.list=[];dom.menuItems=[];dom.active=null;
+});
+
+test('number keys, Q, wheel and pause handle pending slot changes without firing',async()=>{
+  const m=await entrypoint();
+  const key=code=>m.event(m.win,'keydown',{code});
+  key('Digit4');m.tick(STEP);assert.equal(m.game.player.slot,3);
+  key('KeyQ');m.tick(STEP);assert.equal(m.game.player.slot,0);
+  m.event(m.canvas,'wheel',{deltaY:-1});m.tick(STEP);assert.equal(m.game.player.slot,3);
+  key('Digit2');m.pause();m.launch(true,true);m.tick(STEP);
+  assert.equal(m.game.player.slot,3);assert.equal(m.game.shotsFired,0);
+});
+test('pad switching requires neutral and advances once per press',async()=>{
+  const m=await entrypoint();let now=1000;
+  const frame=(...buttons)=>{pads.list=[padOf({buttons})];m.frame(now+=1000/60);};
+  try{
+    frame(PAD.Y);frame(PAD.Y);assert.equal(m.game.player.slot,0);
+    frame();frame(PAD.Y);frame(PAD.Y);assert.equal(m.game.player.slot,1);
+    frame();frame(PAD.LEFT);assert.equal(m.game.player.slot,0);
+    frame();frame(PAD.RIGHT);assert.equal(m.game.player.slot,1);
+    assert.equal(m.game.shotsFired,0);
+  }finally{pads.list=[];}
+});
+test('touch launch leaves the cursor free for on-screen buttons',async()=>{
+  media.coarse=true;
+  try{
+    const m=await entrypoint();
+    assert.equal(m.doc.pointerLockElement,null);
+    m.mouse(0,true);m.mouse(0,false);m.tick(STEP);
+    assert.equal(m.doc.pointerLockElement,m.canvas);
+    assert.equal(m.game.shotsFired,0);
+  }finally{media.coarse=false;}
 });

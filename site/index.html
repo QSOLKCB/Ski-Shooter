@@ -9,7 +9,7 @@
   <canvas id="world" tabindex="0" aria-label="First-person aerial combat. Use WASD to move, Space to ski, Shift or right mouse to jet, and left mouse or F to fire."></canvas>
   <canvas id="overlay" aria-hidden="true"></canvas>
   <div class="vignette" aria-hidden="true"></div>
-  <header><a class="brand" href="./" aria-label="Ski-Shooter home"><span class="brand-mark">↟</span><span>SKI<span class="divider">/</span>SHOOTER</span></a><span class="build">QSOL–IMC <span>•</span> FIELD TEST 0.1</span><button id="pause" class="small" hidden>Pause <kbd>ESC</kbd></button></header>
+  <header><a class="brand" href="./" aria-label="Ski-Shooter home"><span class="brand-mark">↟</span><span>SKI<span class="divider">/</span>SHOOTER</span></a><span class="build">QSOL–IMC <span>•</span> BASIN PATROL</span><button id="pause" class="small" hidden>Pause <kbd>ESC</kbd></button></header>
   <main id="menu">
     <div class="menu-copy">
       <p class="eyebrow"><span class="signal"></span> RIDGEBREAK BASIN <span>/</span> SOLO OPERATIONS</p>
@@ -18,7 +18,7 @@
       <p id="intro">Carve the ridges. Burn for altitude.<br>Lead the shot. Bring the core home.</p>
       <div id="debrief" hidden></div>
       <div class="launch-actions"><button id="launch" class="primary" disabled>Loading terrain… <span>↗</span></button><button id="training" class="secondary" disabled>Flight school <span>↗</span></button></div>
-      <p class="mode-note" id="mode-note">Solo raid · 6 airborne sentries · One stolen core</p>
+      <p class="mode-note" id="mode-note">Solo raid · 6 mobile sentries · 4 weapons · 1 core</p>
       <p class="mode-note records" id="records" aria-live="polite"></p>
       <details id="settings"><summary>Flight settings <span>+</span></summary><div class="settings-body">
         <label>Mouse sensitivity <output id="sens-value">1.0</output><input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" value="1"></label>
@@ -27,7 +27,8 @@
         <label>Controller look speed <output id="pad-sens-value">1.0</output><input id="pad-sensitivity" type="range" min="0.3" max="2.5" step="0.1" value="1"></label>
         <label class="check"><input id="pad-invert" type="checkbox"> Invert controller look</label>
         <label class="check"><input id="lead-assist" type="checkbox" checked> Show projectile lead guide</label>
-        <label class="check"><input id="motion" type="checkbox"> Reduce weapon motion</label>
+        <label class="check"><input id="bloom" type="checkbox"> Soft bloom (1280 px scene limit)</label>
+        <label class="check"><input id="motion"  type="checkbox"> Reduce motion</label>
         <button id="sound" class="small" aria-pressed="false">Sound on</button>
       </div></details>
       <p id="load-status" role="status" aria-live="polite">Preparing flight systems and LibreQuake assets.</p>
@@ -35,9 +36,9 @@
     <aside class="flight-card"><p class="eyebrow">FLIGHT MANUAL <span>01—03</span></p>
       <div><b>01</b><p><strong>Build momentum</strong><span><kbd>WASD</kbd> move · Hold <kbd>SPACE</kbd> to ski</span></p></div>
       <div><b>02</b><p><strong>Own the air</strong><span>Hold <kbd>RMB</kbd> or <kbd>SHIFT</kbd> to jet</span></p></div>
-      <div><b>03</b><p><strong>Lead your target</strong><span><kbd>LMB</kbd> / <kbd>F</kbd> fires a travelling disc</span></p></div>
-      <p class="manual-tip">Ski downhill to gain speed. Release the jets to recharge. Aim at the hollow diamond to meet a moving target.</p>
-      <p class="manual-tip pad-tip"><strong>Controller</strong> Left stick move · right stick look · hold <kbd>A</kbd> ski · hold <kbd>LT</kbd> jet · <kbd>RT</kbd> fire · <kbd>START</kbd> pause. D-pad and <kbd>A</kbd> drive the menus.</p>
+      <div><b>03</b><p><strong>Choose your shot</strong><span><kbd>1–4</kbd> / wheel to swap · <kbd>LMB</kbd> / <kbd>F</kbd> fire</span></p></div>
+      <p class="manual-tip">Ski downhill to gain speed. Release the jets to recharge. Use the Disc for jumps, Pulse for rapid fire, Prism up close and Lance at range. The hollow diamond guides your aim.</p>
+      <p class="manual-tip pad-tip"><strong>Controller</strong> Left stick move · right stick look · hold <kbd>A</kbd> ski · hold <kbd>LT</kbd> jet · <kbd>RT</kbd> fire · <kbd>Y</kbd> swap · <kbd>START</kbd> pause. D-pad and <kbd>A</kbd> drive the menus.</p>
       <p class="manual-footer">FLIGHT SCHOOL <span>Same mission. Sentries don’t shoot back.</span></p>
     </aside>
   </main>
@@ -47,10 +48,13 @@
     <div class="mission-stats"><span id="timer">00:00</span><small>SCORE <b id="score">0000</b></small></div>
     <div id="crosshair" aria-hidden="true"><i></i><b></b></div>
     <div class="speed"><span class="eyebrow">GROUND SPEED</span><strong id="speed">0</strong><span class="unit">KM/H</span><div class="speed-bar"><i id="speed-fill"></i></div><small>ALT <b id="altitude">0</b> M AGL</small></div>
-    <div class="resources"><div><span>JET ENERGY</span><b id="energy-label">100</b><div class="meter"><i id="energy"></i></div></div><div><span>ARMOUR</span><b id="health-label">100</b><div class="meter armour"><i id="health"></i></div></div><p>DISC LAUNCHER <span>∞ <small id="weapon-state">READY</small></span></p></div>
-    <p class="hud-controls" id="hud-controls"><kbd>SPACE</kbd> ski <span>·</span> <kbd>RMB / SHIFT</kbd> jet <span>·</span> <kbd>LMB</kbd> fire</p>
+    <div class="resources"><div><span>JET ENERGY</span><b id="energy-label">100</b><div class="meter"><i id="energy"></i></div></div><div><span>ARMOUR</span><b id="health-label">100</b><div class="meter armour"><i id="health"></i></div></div><p><strong id="weapon-name">1 DISC LAUNCHER</strong> <span>∞ <small id="weapon-state">READY</small></span></p>
+      <small id="weapon-hint">Splash · disc jumps</small>
+      <div id="rack"><span id="slot-0" class="selected">1 DISC</span><span id="slot-1">2 PULSE</span><span id="slot-2">3 PRISM</span><span id="slot-3">4 LANCE</span></div>
+    </div>
+    <p class="hud-controls" id="hud-controls"><kbd>SPACE</kbd> ski <span>·</span> <kbd>RMB / SHIFT</kbd> jet <span>·</span> <kbd>LMB</kbd> fire <span>·</span> <kbd>1–4 / Q</kbd> swap</p>
     <div id="notice" role="status" aria-live="polite"></div>
-    <div id="touch-controls"><div class="dpad"><button data-action="KeyW" aria-label="Forward">▲</button><button data-action="KeyA" aria-label="Left">◀</button><button data-action="KeyS" aria-label="Back">▼</button><button data-action="KeyD" aria-label="Right">▶</button></div><div class="touch-actions"><button data-action="Space">SKI</button><button data-action="ShiftLeft">JET</button><button data-action="KeyF">FIRE</button></div></div>
+    <div id="touch-controls"><div class="dpad"><button data-action="KeyW" aria-label="Forward">▲</button><button data-action="KeyA" aria-label="Left">◀</button><button data-action="KeyS" aria-label="Back">▼</button><button data-action="KeyD" aria-label="Right">▶</button></div><div class="touch-actions"><button data-action="cycle">SWAP</button><button data-action="Space">SKI</button><button data-action="ShiftLeft">JET</button><button data-action="KeyF">FIRE</button></div></div>
   </section>
   <footer id="footer"><span>POWERED BY <a href="https://github.com/QSOLKCB/VANILLAJS/releases/tag/v1.0.0" target="_blank" rel="noreferrer">VANILLAJS</a><span class="footer-sep">/</span> ART & SOUND <a href="credits.html">LIBREQUAKE</a></span><span>NO INSTALL. NO NPM. JUST FLIGHT.</span></footer>
   <div id="fatal" role="alert" hidden><h2>Flight systems unavailable</h2><p id="fatal-message"></p><button onclick="location.reload()">Reload</button></div>

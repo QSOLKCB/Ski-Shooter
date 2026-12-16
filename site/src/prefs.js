@@ -4,7 +4,7 @@
 // Persisted objects are never spread into state; every field is range-checked and rebuilt.
 export const SETTINGS_KEY = 'ski-shooter-settings-v1', RECORDS_KEY = 'ski-shooter-records-v1';
 export const RESOLUTIONS = Object.freeze([.6, .85, 1]);
-export const DEFAULT_SETTINGS = Object.freeze({sensitivity: 1, padSensitivity: 1, padInvert: false, fov: 90, resolution: .85, lead: true, motion: null, muted: false});
+export const DEFAULT_SETTINGS = Object.freeze({sensitivity: 1, padSensitivity: 1, padInvert: false, fov: 90, resolution: .85, lead: true, bloom: false, motion: null, muted: false});
 
 export function storage(scope = globalThis) {
   try { const s = scope.localStorage; return s && typeof s.getItem === 'function' ? s : null; } catch { return null; }
@@ -21,7 +21,7 @@ export function readSettings(store) {
   if (step(s.padSensitivity, .3, 2.5, .1)) out.padSensitivity = Math.round(s.padSensitivity * 10) / 10;
   if (Number.isInteger(s.fov) && s.fov >= 75 && s.fov <= 110) out.fov = s.fov;
   if (RESOLUTIONS.includes(s.resolution)) out.resolution = s.resolution;
-  for (const k of ['lead', 'muted', 'padInvert']) if (typeof s[k] === 'boolean') out[k] = s[k];
+  for (const k of ['lead', 'bloom', 'muted', 'padInvert']) if (typeof s[k] === 'boolean') out[k] = s[k];
   if (typeof s.motion === 'boolean') out.motion = s.motion;
   return out;
 }

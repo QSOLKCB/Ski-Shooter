@@ -133,17 +133,19 @@ test('training sentries are passive while raid sentries actually fire',()=>{
   let hostile=false;for(let i=0;i<720;i++){stepGame(train,{jet:i<120},STEP);stepGame(raid,{jet:i<120},STEP);hostile ||= raid.shots.some(s=>s.owner!=='player');}
   assert.equal(train.player.health,100);assert.ok(hostile);assert.equal(train.shots.length,0);
 });
-test('input-driven flight-school pilot completes the entire mission without teleporting',()=>{
-  const g=createGame(true);
+import {loadout} from '../site/src/loadout.js';
+for(const training of [true,false])for(const [slot,weapon] of loadout.entries())
+test(`input-driven ${training?'school':'raid'} pilot completes the mission with ${weapon.name}`,()=>{
+  const g=createGame(training);
   for(let i=0;i<120*90&&g.status==='playing';i++){
     const p=g.player,e=g.enemies.find(e=>e.health>0),destination=g.carrying?BASE:CORE;
     const goal=e?e.position:[destination[0],0,destination[1]];
-    const aim=e?aimLead(add(p.position,[0,1.65,0]),add(e.position,[0,1.7,0]),e.velocity,p.velocity):null;
+    const aim=e?aimLead(add(p.position,[0,1.65,0]),add(e.position,[0,1.7,0]),e.velocity,p.velocity,weapon.speed,weapon.life):null;
     const dx=goal[0]-p.position[0],dz=goal[2]-p.position[2],distance=Math.hypot(dx,dz),v=aim?subtract(aim,add(p.position,[0,1.65,0])):[dx,0,dz];
     p.yaw=Math.atan2(-v[0],-v[2]);p.pitch=Math.atan2(v[1],Math.hypot(v[0],v[2]));
     const speed=clamp((distance-(e?25:0))*.8,0,14),wx=dx/(distance||1)*speed-p.velocity[0]*.75,wz=dz/(distance||1)*speed-p.velocity[2]*.75;
     const desiredHeight=e?Math.max(goal[1]+2,terrain(p.position[0],p.position[2]).height+8):terrain(p.position[0],p.position[2]).height+(distance>20?8:0);
-    stepGame(g,{forward:clamp((-Math.sin(p.yaw)*wx-Math.cos(p.yaw)*wz)/6,-1,1),right:clamp((Math.cos(p.yaw)*wx-Math.sin(p.yaw)*wz)/6,-1,1),jet:p.position[1]<desiredHeight&&p.velocity[1]<7,fire:!!e},STEP);
+    stepGame(g,{slot,forward:clamp((-Math.sin(p.yaw)*wx-Math.cos(p.yaw)*wz)/6,-1,1),right:clamp((Math.cos(p.yaw)*wx-Math.sin(p.yaw)*wz)/6,-1,1),jet:p.position[1]<desiredHeight&&p.velocity[1]<7,fire:!!e},STEP);
   }
   assert.equal(g.status,'won');assert.equal(g.kills,6);assert.equal(g.carrying,true);assert.ok(g.directHits>=6);assert.ok(g.time<90);
 });

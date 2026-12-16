@@ -4,6 +4,7 @@ import {add,subtract,length,mix,clamp} from '../vendor/vanillajs/modules/math/in
 import {castSegment} from '../vendor/vanillajs/modules/collision/index.js';
 import {createGame,stepGame,aimLead,STEP} from './game.js';
 import {terrain,castTerrain,BASE,CORE,pylons} from './world.js';
+import {loadout} from './loadout.js';
 import {Scene} from './render.js';
 import {Sound} from './audio.js';
 import {FpsGamepad,PadNav,standardPads,lookRate} from './gamepad.js';
@@ -15,7 +16,11 @@ let scene,game=createGame(),clock=new FixedClock({step:STEP,maxFrame:.15,maxStep
 let renderDirty=true,drawDpr=0;
 const invalidate=()=>{renderDirty=true;};
 const sound=new Sound(),keys=new Set(),touch=new Map(),mouse=new Set();
-let drag=null,pendingFire=false;
+let drag=null,pendingFire=false,pendingSlot=null;
+function cycle(dir){
+  const slot=pendingSlot??game.player.slot;
+  pendingSlot=(slot+dir+loadout.length)%loadout.length;
+}
 // Settings and personal bests persist locally when storage is available (src/prefs.js).
 const store=storage(globalThis),saved=readSettings(store);
 // `motionChoice` stays null until the player sets reduced motion, so an unrelated settings
@@ -34,6 +39,7 @@ function applySettings(){
   $('sensitivity').value=settings.sensitivity;text('sens-value',settings.sensitivity.toFixed(1));
   $('pad-sensitivity').value=settings.padSensitivity;text('pad-sens-value',settings.padSensitivity.toFixed(1));$('pad-invert').checked=settings.padInvert;
   $('fov').value=settings.fov;text('fov-value',`${settings.fov}°`);$('quality').value=String(settings.resolution);
+  $('bloom').checked=settings.bloom;
   $('lead-assist').checked=settings.lead;$('motion').checked=settings.motion;
   sound.mute(settings.muted);$('sound').setAttribute('aria-pressed',String(settings.muted));text('sound',settings.muted?'Sound off':'Sound on');
   showRecords();
@@ -41,7 +47,7 @@ function applySettings(){
 function notice(message,seconds=3){text('notice',message);noticeUntil=game.time+seconds;}
 // Every lifecycle transition (launch, resume, pause, finish) re-arms both the flight pad and menu
 // navigation, so a button held across it can neither act in flight nor activate a menu control.
-function clearInput(){keys.clear();touch.clear();mouse.clear();drag=null;pendingFire=false;pad.disarm();padState=null;padNav.disarm();navContext='';snapper.reset();document.querySelectorAll('.held').forEach(el=>el.classList.remove('held'));}
+function clearInput(){keys.clear();touch.clear();mouse.clear();drag=null;pendingFire=false;pendingSlot=null;pad.disarm();padState=null;padNav.disarm();navContext='';snapper.reset();document.querySelectorAll('.held').forEach(el=>el.classList.remove('held'));}
 function fatal(error){failed=true;paused=true;clock.setPaused(true);clearInput();sound.pause();$('fatal').hidden=false;text('fatal-message',`${error.message||error}. Try a browser with WebGL enabled, and serve this folder over HTTP rather than opening index.html directly.`);console.error(error);}
 function pause(reason='Paused'){
   if(!started||paused)return;invalidate();paused=true;clock.setPaused(true);clearInput();sound.pause();
@@ -57,13 +63,13 @@ async function capture(){
 }
 function launch(training=false,resume=false){
   if(failed)return;invalidate();
-  if(!resume){game=createGame(training);clock.reset();noticeUntil=hitUntil=hurtUntil=0;text('notice','');}
+  if(!resume){game=createGame(training);game.player.pitch=.30;clock.reset();noticeUntil=hitUntil=hurtUntil=0;text('notice','');}
   clearInput();paused=false;started=true;lastTime=performance.now();lastHUD=0;clock.setPaused(false);
   $('menu').hidden=true;$('footer').hidden=true;$('pause').hidden=false;$('hud').hidden=false;
   document.body.classList.remove('in-menu','paused');document.body.classList.add('in-play');
   canvas.focus();sound.start().catch(()=>{notice('Audio unavailable; flight controls are ready.',3);});
-  // A controller launch does not grab the mouse: the pad aims, and Start pauses.
-  if(padLaunch){padLaunch=false;notice('Controller ready — right stick looks, Start pauses.',4);}else capture();
+  // Leave the pointer free for touch buttons and pad navigation.
+  if(padLaunch){padLaunch=false;notice('Controller ready — right stick looks, Start pauses.',4);}else if(!matchMedia('(pointer: coarse)').matches)capture();
   if(!resume)notice(training?'FLIGHT SCHOOL — Hold Space to ski. Hold Shift or RMB to jet.':'RIDGEBREAK — Clear six sentries, recover the core, return home.',5);
 }
 function finish(){
@@ -71,12 +77,12 @@ function finish(){
   $('menu').hidden=false;$('footer').hidden=false;$('pause').hidden=true;$('hud').hidden=true;document.body.classList.add('in-menu','paused');document.body.classList.remove('in-play');
   text('title',won?'CORE RECOVERED':'FLIGHT ENDED');text('tagline',won?'Gravity was a suggestion.':'The ridge gets another round.');
   text('intro',won?'The core is home. Try a faster route through the basin.':'Use the ridges as cover and keep moving. The cyan landing zone repairs armour.');
-  text('launch','Fly again ↗');text('training','Flight school ↗');text('mode-note',game.training?'Flight school completed':'Solo raid debrief');
+  text('launch',game.training?'Start raid ↗':'Fly again ↗');text('training','Flight school ↗');text('mode-note',game.training?'Flight school completed':'Solo raid debrief');
   const best=recordRun(records,game);saveRecords(store,records);showRecords();
   const pb=[best.time&&`new best time ${formatTime(game.time)}`,best.score&&'new best score'].filter(Boolean).join(' · ');
   $('debrief').hidden=false;text('debrief',`${game.score} points · ${Math.round(game.topSpeed*3.6)} km/h peak · ${game.midairs} midairs · ${game.directHits}/${game.shotsFired} direct hits${won?` · ${formatTime(game.time)}`:''}${pb?` — ${pb.toUpperCase()}`:''}`);$('launch').focus();
 }
-$('launch').addEventListener('click',()=>launch(game.training,started&&game.status==='playing'));
+$('launch').addEventListener('click',()=>launch(false,started&&game.status==='playing'));
 $('training').addEventListener('click',()=>launch(started&&game.status==='playing'?false:true));
 $('pause').addEventListener('click',()=>pause('Flight paused'));
 $('sensitivity').addEventListener('input',e=>{settings.sensitivity=+e.target.value;text('sens-value',settings.sensitivity.toFixed(1));persist();});
@@ -84,6 +90,7 @@ $('pad-sensitivity').addEventListener('input',e=>{settings.padSensitivity=+e.tar
 $('pad-invert').addEventListener('change',e=>{settings.padInvert=e.target.checked;persist();});
 $('fov').addEventListener('input',e=>{settings.fov=+e.target.value;invalidate();text('fov-value',`${settings.fov}°`);persist();});
 $('quality').addEventListener('change',e=>{settings.resolution=+e.target.value;invalidate();persist();});
+$('bloom').addEventListener('change',e=>{settings.bloom=e.target.checked;invalidate();persist();});
 $('lead-assist').addEventListener('change',e=>{settings.lead=e.target.checked;persist();});
 $('motion').addEventListener('change',e=>{settings.motion=motionChoice=e.target.checked;invalidate();persist();});
 $('sound').addEventListener('click',()=>{settings.muted=!settings.muted;sound.mute(settings.muted);persist();$('sound').setAttribute('aria-pressed',String(settings.muted));text('sound',settings.muted?'Sound off':'Sound on');});
@@ -92,7 +99,10 @@ applySettings();
 const controls=new Set(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight','KeyE','KeyF','ArrowLeft','ArrowRight','ArrowUp','ArrowDown']);
 addEventListener('keydown',e=>{
   if(e.code==='Escape'){pause('Flight paused');return;}
-  if(paused||!controls.has(e.code))return;e.preventDefault();keys.add(e.code);if(e.code==='KeyF'&&!e.repeat)pendingFire=true;
+  if(paused||e.repeat)return;
+  if(/^Digit[1-4]$/.test(e.code)){pendingSlot=Number(e.code.at(-1))-1;return;}
+  if(e.code==='KeyQ'){cycle(1);return;}
+  if(!controls.has(e.code))return;e.preventDefault();keys.add(e.code);if(e.code==='KeyF'&&!e.repeat)pendingFire=true;
 });
 addEventListener('keyup',e=>keys.delete(e.code));
 addEventListener('blur',()=>pause('Focus lost — flight paused'));
@@ -102,6 +112,10 @@ if(typeof ResizeObserver!=='undefined')new ResizeObserver(invalidate).observe(ca
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&!paused)pause('Mouse released — flight paused');});
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();fatal(new Error('Graphics context was lost. Reload to restart'));});
 const look=(dx,dy)=>{game.player.yaw-=clamp(dx,-400,400)*.002*settings.sensitivity;game.player.pitch=clamp(game.player.pitch-clamp(dy,-400,400)*.002*settings.sensitivity,-1.48,1.48);};
+canvas.addEventListener('wheel',e=>{
+  if(paused||!e.deltaY)return;
+  e.preventDefault();cycle(Math.sign(e.deltaY));
+},{passive:false});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 // Mouse events report each button transition, including LMB/RMB chords.
 document.addEventListener('mousedown',e=>{
@@ -125,11 +139,12 @@ document.addEventListener('pointermove',e=>{
 document.addEventListener('pointerup',e=>{if(drag?.id===e.pointerId)drag=null;});
 document.addEventListener('pointercancel',e=>{mouse.clear();if(drag?.id===e.pointerId)drag=null;});
 for(const button of document.querySelectorAll('[data-action]')){
-  button.addEventListener('pointerdown',e=>{if(paused)return;e.preventDefault();button.setPointerCapture(e.pointerId);touch.set(e.pointerId,button.dataset.action);button.classList.add('held');if(button.dataset.action==='KeyF')pendingFire=true;});
+  button.addEventListener('pointerdown',e=>{if(paused)return;e.preventDefault();if(button.dataset.action==='cycle'){cycle(1);return;}button.setPointerCapture(e.pointerId);touch.set(e.pointerId,button.dataset.action);button.classList.add('held');if(button.dataset.action==='KeyF')pendingFire=true;});
   const release=e=>{touch.delete(e.pointerId);button.classList.remove('held');};
   button.addEventListener('pointerup',release);button.addEventListener('pointercancel',release);button.addEventListener('lostpointercapture',release);
 }
 function input(){const pressed=key=>keys.has(key)||[...touch.values()].includes(key),ps=padState?.armed?padState:null,held=k=>!!ps?.held[k];return {
+  slot:pendingSlot,
   forward:clamp(Number(pressed('KeyW'))-Number(pressed('KeyS'))+(ps?ps.move[0]:0),-1,1),right:clamp(Number(pressed('KeyD'))-Number(pressed('KeyA'))+(ps?ps.move[1]:0),-1,1),
   ski:pressed('Space')||held('ski')||held('skiAlt'),jet:mouse.has(2)||pressed('ShiftLeft')||pressed('ShiftRight')||pressed('KeyE')||held('jet')||held('jetAlt'),fire:pendingFire||mouse.has(0)||pressed('KeyF')||held('fire'),
   yaw:Number(pressed('ArrowLeft'))-Number(pressed('ArrowRight')),pitch:Number(pressed('ArrowUp'))-Number(pressed('ArrowDown')),
@@ -137,9 +152,9 @@ function input(){const pressed=key=>keys.has(key)||[...touch.values()].includes(
 function tick(dt){
   const i=input();game.player.yaw+=i.yaw*1.7*dt;game.player.pitch=clamp(game.player.pitch+i.pitch*1.3*dt,-1.48,1.48);
   stepGame(game,i,dt);
-  pendingFire=false;
+  pendingFire=false;pendingSlot=null;
   for(const e of game.events){
-    if(e.type==='fire')sound.play('fire');
+    if(e.type==='fire')sound.play(e.sound);
     if(e.type==='explosion')sound.play('explosion',length(subtract(e.position,game.player.position)));
     if(e.type==='hit'){sound.play('hit');hitUntil=game.time+.18;}
     if(e.type==='kill')notice(e.midair?'MIDAIR +150':'SENTRY DOWN +100',2);
@@ -157,7 +172,11 @@ function hud(){
   text('health-label',Math.ceil(p.health));$('health').style.transform=`scaleX(${p.health/100})`;
   text('timer',`${Math.floor(game.time/60).toString().padStart(2,'0')}:${Math.floor(game.time%60).toString().padStart(2,'0')}`);
   text('score',String(game.score).padStart(4,'0'));text('mode',p.jetting?'JET BURN':p.grounded?(p.skiing?'SKIING':'ON FOOT'):'AIRBORNE');
-  text('weapon-state',p.cooldown>.1?'CHARGING':'READY');
+  const weapon=loadout[p.slot];
+  text('weapon-name',`${p.slot+1}  ${weapon.name.toUpperCase()}`);
+  text('weapon-hint',weapon.hint);
+  text('weapon-state',p.cooldown>1e-9?p.cooldown.toFixed(2)+'s':'READY');
+  for(let i=0;i<loadout.length;i++)$('slot-'+i).classList.toggle('selected',p.slot===i);
   const degrees=(((-p.yaw*180/Math.PI)%360)+360)%360;const compass=['N','NE','E','SE','S','SW','W','NW'];text('bearing',`${compass[Math.round(degrees/45)%8]} ${String(Math.round(degrees)).padStart(3,'0')}°`);
   text('objective',game.carrying?'Bring the core home':game.kills===6?'Collect the core':'Clear the sentries');
   const goal=game.carrying?BASE:CORE,distance=Math.round(Math.hypot(goal[0]-p.position[0],goal[1]-p.position[2]));
@@ -175,18 +194,49 @@ function drawOverlay(alpha){
     if(e.health<=0)continue;const pos=add(mix(e.previous,e.position,alpha),[0,1.7,0]),s=screen(pos);if(!s)continue;
     const delta=subtract(pos,scene.camera),ground=castTerrain(scene.camera,delta);if(ground&&ground.time<.999||castSegment(scene.camera,delta,pylons))continue;
     const radius=Math.max(8,Math.min(30,950/s.depth));ctx.strokeStyle='#ffb47699';ctx.lineWidth=1;ctx.strokeRect(s.x-radius,s.y-radius*1.3,radius*2,radius*2.6);
-    ctx.font='9px ui-monospace,monospace';ctx.fillStyle='#ffd1a4';ctx.textAlign='center';ctx.fillText(`${Math.round(length(delta))} m`,s.x,s.y-radius*1.3-8);
+    ctx.font='bold 10px ui-monospace,monospace';ctx.fillStyle='#ffe4bc';ctx.textAlign='center';
+    const label=s.depth<130?`${e.role.toUpperCase()} · ${e.mode.toUpperCase()}  `:'';
+    const top=s.y-radius*1.3;
+    ctx.fillText(label+Math.round(length(delta))+' m',s.x,top-10);
+    ctx.fillStyle='#170e13';ctx.fillRect(s.x-radius,top-6,2*radius,3);
+    ctx.fillStyle='#ff954a';ctx.fillRect(s.x-radius,top-6,2*radius*e.health/100,3);
     const d=Math.hypot(s.x-W/2,s.y-H/2);if(d<nearestDistance){nearestDistance=d;nearest={e,pos};}
   }
   if(settings.lead&&nearest&&nearestDistance<Math.min(W,H)*.38){
-    const lead=aimLead(add(game.player.position,[0,1.65,0]),nearest.pos,nearest.e.velocity,game.player.velocity),s=lead?screen(lead):null;
+    const weapon=loadout[game.player.slot];
+    const lead=aimLead(add(game.player.position,[0,1.65,0]),nearest.pos,nearest.e.velocity,game.player.velocity,weapon.speed,weapon.life),s=lead?screen(lead):null;
     if(s){ctx.strokeStyle='#b2f8ddcc';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(s.x,s.y-5);ctx.lineTo(s.x+5,s.y);ctx.lineTo(s.x,s.y+5);ctx.lineTo(s.x-5,s.y);ctx.closePath();ctx.stroke();}
   }
   if(game.kills===6){const goal=game.carrying?BASE:CORE,pos=[goal[0],terrain(...goal).height+7,goal[1]],s=screen(pos);if(s){ctx.fillStyle='#a6f4dc';ctx.font='bold 10px ui-monospace,monospace';ctx.textAlign='center';ctx.fillText(game.carrying?'RETURN HOME':'CORE',s.x,s.y);}}
+  // Use the same contacts as the radar when the next objective is out of view.
+  const player=game.player,cs=Math.cos(player.yaw),sn=Math.sin(player.yaw);
+  if(!nearest){
+    const goal=game.carrying?BASE:CORE;
+    let target=[goal[0],terrain(...goal).height+7,goal[1]],label=game.carrying?'HOME':'CORE';
+    let range=Infinity;
+    for(const e of game.enemies){
+      if(e.health<=0)continue;
+      const d=length(subtract(e.position,scene.camera));
+      if(d<range){range=d;target=add(e.position,[0,1.7,0]);label=e.role.toUpperCase();}
+    }
+    const [x,y,z]=subtract(target,scene.camera);
+    const angle=Math.atan2(x*cs-z*sn,-x*sn-z*cs);
+    const elevation=Math.atan2(y,Math.hypot(x,z))-player.pitch;
+    if(!screen(target)||game.kills<6){
+      const arrow=Math.abs(angle)>.38?(angle>0?'▶':'◀'):Math.abs(elevation)>.32?(elevation>0?'▲':'▼'):'◆';
+      ctx.fillStyle=game.kills<6?'#ffc18c':'#9bf4d9';
+      ctx.font='bold 11px ui-monospace,monospace';ctx.textAlign='center';
+      ctx.fillText(arrow+'  '+label+'  '+Math.round(Math.hypot(x,y,z))+' m',W/2,H/2+43);
+    }
+  }
   // Compact radar is a navigation aid; the map does not participate in aiming.
-  if(W>900){const cx=150,cy=H-270,rad=54;ctx.fillStyle='#0c24276b';ctx.strokeStyle='#aaccc940';ctx.beginPath();ctx.arc(cx,cy,rad,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.beginPath();ctx.moveTo(cx-rad,cy);ctx.lineTo(cx+rad,cy);ctx.moveTo(cx,cy-rad);ctx.lineTo(cx,cy+rad);ctx.stroke();
+  if(W>900&&H>590){const cx=150,cy=H-270,rad=54;ctx.fillStyle='#0c24276b';ctx.strokeStyle='#aaccc940';ctx.beginPath();ctx.arc(cx,cy,rad,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.beginPath();ctx.moveTo(cx-rad,cy);ctx.lineTo(cx+rad,cy);ctx.moveTo(cx,cy-rad);ctx.lineTo(cx,cy+rad);ctx.stroke();
     const point=(x,z,color,r=2)=>{ctx.fillStyle=color;ctx.beginPath();ctx.arc(cx+x/256*rad,cy+z/256*rad,r,0,Math.PI*2);ctx.fill();};
     point(...BASE,'#8aefce',3);point(...CORE,'#f6b077',3);for(const e of game.enemies)if(e.health>0)point(e.position[0],e.position[2],'#f9a76d');point(game.player.position[0],game.player.position[2],'#fff',3);
+    const px=cx+player.position[0]/256*rad,pz=cy+player.position[2]/256*rad;
+    ctx.strokeStyle='#afffe2';ctx.lineWidth=2;ctx.beginPath();
+    ctx.moveTo(px-sn*6-cs*4,pz-cs*6+sn*4);ctx.lineTo(px-sn*13,pz-cs*13);
+    ctx.lineTo(px-sn*6+cs*4,pz-cs*6-sn*4);ctx.stroke();
     ctx.fillStyle='#9dbbb6';ctx.font='8px ui-monospace,monospace';ctx.textAlign='center';ctx.fillText('N',cx,cy-rad-7);
   }
   ctx.restore();
@@ -198,9 +248,11 @@ function pollPad(dt,now){
   if(started&&!paused){
     navContext='';
     if(!s.armed)return;
-    if(s.active&&!padUsed){padUsed=true;text('hud-controls','A / LB ski · LT / RB jet · RT fire · START pause');}
+    if(s.active&&!padUsed){padUsed=true;text('hud-controls','A / LB ski · LT / RB jet · RT fire · Y swap · START pause');}
     if(s.pressed.pause){pause('Flight paused');return;}
     if(s.pressed.fire)pendingFire=true;
+    if(s.pressed.next||s.pressed.cycle)cycle(1);
+    else if(s.pressed.prev)cycle(-1);
     const p=game.player,k=settings.padSensitivity*dt;
     p.yaw-=lookRate(s.look[1],1)*k;p.pitch=clamp(p.pitch-lookRate(s.look[0],1)*k*(settings.padInvert?-1:1),-1.48,1.48);
     return;
@@ -246,7 +298,7 @@ function frame(now){
     // resize, display-density change, graphics setting or lifecycle transition.
     const dpr=globalThis.devicePixelRatio||1;
     if(paused&&!renderDirty&&drawDpr===dpr){requestAnimationFrame(frame);return;}
-    scene.draw(game,paused?1:result.alpha,{menu:!started,fov:settings.fov,resolution:settings.resolution,reducedMotion:settings.motion});
+    scene.draw(game,paused?1:result.alpha,{menu:!started,fov:settings.fov,resolution:settings.resolution,reducedMotion:settings.motion,bloom:settings.bloom});
     drawOverlay(result.alpha);renderDirty=false;drawDpr=dpr;
     if(!paused){sound.update(game.player);if(now-lastHUD>50){hud();lastHUD=now;}}
     requestAnimationFrame(frame);
